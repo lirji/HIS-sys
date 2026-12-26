@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Card, InputNumber, Button, Space, App, Typography, Empty } from 'antd';
+import { Alert, Card, InputNumber, Button, Space, App, Typography, Empty } from 'antd';
 import { FileTextOutlined } from '@ant-design/icons';
 import { generateEmr, getEmrDocument } from '../api/endpoints';
 import { useAuth } from '../store/auth';
@@ -12,14 +12,29 @@ export default function Emr() {
   const [bundle, setBundle] = useState<string>('');
   const [loading, setLoading] = useState(false);
 
+  const [generating, setGenerating] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const busy = loading || generating;
+
   const onGenerate = async () => {
-    if (!encounterId) return;
-    const docId = await generateEmr(encounterId);
-    message.success(`病历文档已生成 / 刷新,docId=${docId}`);
+    if (!encounterId || busy) return;
+    setGenerating(true);
+    setBundle('');
+    setFailed(false);
+    try {
+      const docId = await generateEmr(encounterId);
+      message.success(`病历已生成，文档编号 ${docId}`);
+    } catch {
+      message.warning('生成结果未确认，请先查询病历');
+    } finally {
+      setGenerating(false);
+    }
   };
 
   const onView = async () => {
-    if (!encounterId) return;
+    if (!encounterId || busy) return;
+    setBundle('');
+    setFailed(false);
     setLoading(true);
     try {
       const raw = await getEmrDocument(encounterId);
@@ -29,7 +44,7 @@ export default function Emr() {
         setBundle(raw);
       }
     } catch {
-      setBundle('');
+      setFailed(true);
     } finally {
       setLoading(false);
     }
@@ -40,20 +55,20 @@ export default function Emr() {
       <Card title={<><FileTextOutlined /> 病历文档 / FHIR R4 Bundle</>} variant="borderless">
         <Space wrap>
           就诊号：
-          <InputNumber value={encounterId ?? undefined} onChange={(v) => setEncounterId(v)} onPressEnter={onView} placeholder="encounterId" />
-          {isDoctor && <Button onClick={onGenerate}>生成 / 刷新病历</Button>}
-          <Button type="primary" loading={loading} onClick={onView}>
+          <InputNumber aria-label="就诊号" min={1} precision={0} disabled={busy} value={encounterId} onChange={(v) => { setEncounterId(v); setBundle(''); setFailed(false); }} onPressEnter={onView} placeholder="就诊号" />
+          {isDoctor && <Button loading={generating} disabled={!encounterId || loading} onClick={onGenerate}>生成 / 刷新病历</Button>}
+          <Button type="primary" disabled={!encounterId || generating} loading={loading} onClick={onView}>
             查看 FHIR Bundle
           </Button>
         </Space>
         <Typography.Paragraph type="secondary" style={{ marginTop: 12, marginBottom: 0 }}>
-          病历在缴费闭环时经 Kafka 自动生成;此处可手动触发并查看 HAPI FHIR 输出的 Bundle JSON。
+          缴费完成后系统自动生成病历。输入就诊号可查看 FHIR 原文。
         </Typography.Paragraph>
       </Card>
 
-      <Card title="FHIR Bundle (application/fhir+json)" variant="borderless">
+      <Card title={bundle ? `就诊号 ${encounterId} · FHIR Bundle` : "FHIR Bundle"} loading={busy} variant="borderless">
         {bundle ? (
-          <pre
+          <pre tabIndex={0} aria-label="病历原文"
             style={{
               maxHeight: 560,
               overflow: 'auto',
@@ -68,6 +83,8 @@ export default function Emr() {
           >
             {bundle}
           </pre>
+        ) : failed ? (
+          <Alert showIcon type="error" message="病历读取失败" action={<Button onClick={onView}>重试</Button>} />
         ) : (
           <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="查询就诊号以查看病历 Bundle" />
         )}
