@@ -11,7 +11,7 @@ interface Props {
 
 export default function PageContainer({ title, subtitle, extra, children }: Props) {
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+    <div className="his-page" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       <div
         style={{
           display: 'flex',

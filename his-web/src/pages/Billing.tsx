@@ -1,6 +1,18 @@
 import { useState } from 'react';
 import {
-  Card, InputNumber, Button, Space, App, Descriptions, Table, Select, Modal, Input, Statistic, Empty,
+  Alert,
+  Card,
+  InputNumber,
+  Button,
+  Space,
+  App,
+  Descriptions,
+  Table,
+  Select,
+  Modal,
+  Input,
+  Statistic,
+  Empty,
 } from 'antd';
 import { getInvoiceByEncounter, payInvoice, requestRefund } from '../api/endpoints';
 import type { Invoice } from '../api/types';
@@ -17,38 +29,80 @@ export default function Billing() {
   const [refundOpen, setRefundOpen] = useState(false);
   const [reason, setReason] = useState('');
 
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [payOpen, setPayOpen] = useState(false);
+  const methods = { CASH: '现金', WECHAT: '微信', ALIPAY: '支付宝', CARD: '银行卡' };
+
   const load = async () => {
     if (!encounterId) return;
+    setBusy(true);
+    setFailed(false);
     try {
       setInvoice(await getInvoiceByEncounter(encounterId));
     } catch {
       setInvoice(null);
+      setFailed(true);
+    } finally {
+      setBusy(false);
     }
   };
 
   const onPay = async () => {
-    if (!invoice) return;
-    const updated = await payInvoice(invoice.id, payMethod);
-    setInvoice(updated);
-    message.success('缴费成功,已推进医嘱执行 / 生成病历');
+    if (!invoice || busy) return;
+    setBusy(true);
+    try {
+      const updated = await payInvoice(invoice.id, payMethod);
+      setInvoice(updated);
+      setPayOpen(false);
+      message.success('缴费成功,已推进医嘱执行 / 生成病历');
+    } catch {
+      message.error('请查询账单核对缴费结果');
+      setPayOpen(false);
+      setInvoice(null);
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
   };
 
   const onRequestRefund = async () => {
-    if (!invoice || !reason.trim()) return;
-    await requestRefund(invoice.id, reason);
-    message.success('退费申请已提交,等待管理员审批');
-    setRefundOpen(false);
-    setReason('');
-    await load();
+    if (!invoice || busy || !reason.trim()) return;
+    setBusy(true);
+    try {
+      await requestRefund(invoice.id, reason);
+      message.success('退费申请已提交,等待管理员审批');
+      setRefundOpen(false);
+      setReason('');
+      await load();
+    } catch {
+      message.error('请核对退费申请状态');
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
     <PageContainer title="门诊收费" subtitle="按就诊号查询账单、缴费与发起退费">
       <Card title="账单查询" variant="borderless">
-        <Space>
+        <Space wrap>
           就诊号：
-          <InputNumber value={encounterId ?? undefined} onChange={(v) => setEncounterId(v)} onPressEnter={load} placeholder="encounterId" />
-          <Button type="primary" onClick={load}>
+          <InputNumber
+            aria-label="就诊号"
+            min={1}
+            precision={0}
+            disabled={busy}
+            value={encounterId}
+            onChange={(v) => {
+              setEncounterId(v);
+              setInvoice(null);
+              setFailed(false);
+              setReason('');
+            }}
+            onPressEnter={load}
+            placeholder="就诊号"
+          />
+          <Button type="primary" disabled={!encounterId} loading={busy} onClick={load}>
             查账单
           </Button>
         </Space>
@@ -61,15 +115,22 @@ export default function Billing() {
           extra={<StatusTag status={invoice.status} />}
         >
           <Space size="large" style={{ marginBottom: 16 }}>
-            <Statistic title="应收金额" value={invoice.totalAmount} prefix="¥" precision={2} valueStyle={{ color: '#cf1322' }} />
+            <Statistic
+              title="应收金额"
+              value={invoice.totalAmount}
+              prefix="¥"
+              precision={2}
+              valueStyle={{ color: '#cf1322' }}
+            />
             {invoice.payMethod && <Statistic title="支付方式" value={invoice.payMethod} />}
           </Space>
-          <Descriptions size="small" column={3} bordered style={{ marginBottom: 16 }}>
+          <Descriptions size="small" column={{ xs: 1, sm: 2, md: 3 }} bordered style={{ marginBottom: 16 }}>
             <Descriptions.Item label="患者ID">{invoice.patientId}</Descriptions.Item>
             <Descriptions.Item label="科室">{invoice.deptCode}</Descriptions.Item>
             <Descriptions.Item label="就诊号">{invoice.encounterId}</Descriptions.Item>
           </Descriptions>
           <Table
+            scroll={{ x: 540 }}
             rowKey="orderId"
             size="middle"
             pagination={false}
@@ -86,6 +147,8 @@ export default function Billing() {
             {invoice.status === 'UNPAID' && (
               <>
                 <Select
+                  aria-label="支付方式"
+                  disabled={busy}
                   value={payMethod}
                   onChange={setPayMethod}
                   style={{ width: 140 }}
@@ -96,13 +159,13 @@ export default function Billing() {
                     { value: 'CARD', label: '银行卡' },
                   ]}
                 />
-                <Button type="primary" onClick={onPay}>
+                <Button type="primary" disabled={busy} onClick={() => setPayOpen(true)}>
                   缴费
                 </Button>
               </>
             )}
             {invoice.status === 'PAID' && isCashier && (
-              <Button danger onClick={() => setRefundOpen(true)}>
+              <Button danger disabled={busy} onClick={() => setRefundOpen(true)}>
                 发起退费
               </Button>
             )}
@@ -110,18 +173,49 @@ export default function Billing() {
         </Card>
       ) : (
         <Card variant="borderless">
-          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="输入就诊号查询账单" />
+          {failed ? (
+            <Alert type="error" showIcon message="账单状态未知，请重新查询" />
+          ) : (
+            <Empty
+              image={Empty.PRESENTED_IMAGE_SIMPLE}
+              description={busy ? '查询中…' : '输入就诊号查询账单'}
+            />
+          )}
         </Card>
       )}
 
       <Modal
-        title="发起退费申请"
+        title="确认缴费"
+        open={payOpen}
+        onOk={onPay}
+        confirmLoading={busy}
+        onCancel={() => !busy && setPayOpen(false)}
+        okText="确认缴费"
+      >
+        账单 #{invoice?.id} · 患者 ID {invoice?.patientId} · {methods[payMethod as keyof typeof methods]} ¥
+        {invoice?.totalAmount}
+      </Modal>
+      <Modal
+        title={`发起退费申请 · 账单 #${invoice?.id} · ¥${invoice?.totalAmount}`}
+        confirmLoading={busy}
         open={refundOpen}
         onOk={onRequestRefund}
-        onCancel={() => setRefundOpen(false)}
+        onCancel={() => {
+          if (!busy) {
+            setRefundOpen(false);
+            setReason('');
+          }
+        }}
         okButtonProps={{ disabled: !reason.trim() }}
       >
-        <Input.TextArea rows={3} placeholder="退费原因" value={reason} onChange={(e) => setReason(e.target.value)} />
+        <Input.TextArea
+          disabled={busy}
+          aria-label="退费原因"
+          rows={3}
+          placeholder="退费原因"
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+        />
       </Modal>
     </PageContainer>
   );

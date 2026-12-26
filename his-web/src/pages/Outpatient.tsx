@@ -117,7 +117,7 @@ export default function Outpatient() {
       {encounter && (
         <>
           <Card title={`就诊 #${encounter.id}`} variant="borderless">
-            <Descriptions size="small" column={3} bordered>
+            <Descriptions size="small" column={{ xs: 1, sm: 2, md: 3 }} bordered>
               <Descriptions.Item label="患者ID">{encounter.patientId}</Descriptions.Item>
               <Descriptions.Item label="科室">{encounter.deptCode}</Descriptions.Item>
               <Descriptions.Item label="医生">{encounter.doctorName}</Descriptions.Item>
@@ -174,7 +174,7 @@ export default function Outpatient() {
               </Form.Item>
               <Button htmlType="submit">添加医嘱</Button>
             </Form>
-            <Table rowKey="id" columns={columns} dataSource={orders} size="middle" pagination={false} />
+            <Table scroll={{ x: 760 }} rowKey="id" columns={columns} dataSource={orders} size="middle" pagination={false} />
           </Card>
         </>
       )}

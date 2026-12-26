@@ -141,12 +141,12 @@ export default function Registration() {
             查询号源
           </Button>
         </Space>
-        <Table rowKey="id" loading={loading} columns={columns} dataSource={schedules} size="middle" pagination={false} />
+        <Table scroll={{ x: 760 }} rowKey="id" loading={loading} columns={columns} dataSource={schedules} size="middle" pagination={false} />
       </Card>
 
       {lastAppt && (
         <Card title="最近挂号结果" variant="borderless">
-          <Descriptions size="small" column={3} bordered>
+          <Descriptions size="small" column={{ xs: 1, sm: 2, md: 3 }} bordered>
             <Descriptions.Item label="挂号ID">{lastAppt.id}</Descriptions.Item>
             <Descriptions.Item label="患者ID">{lastAppt.patientId}</Descriptions.Item>
             <Descriptions.Item label="流水号">

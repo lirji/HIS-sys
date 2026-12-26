@@ -44,7 +44,7 @@ export default function Patients() {
   };
 
   const renderPatient = (p: Patient) => (
-    <Descriptions bordered size="small" column={2}>
+    <Descriptions bordered size="small" column={{ xs: 1, sm: 2 }}>
       <Descriptions.Item label="ID">{p.id}</Descriptions.Item>
       <Descriptions.Item label="EMPI">
         <Tag color="geekblue">{p.empiNo}</Tag>

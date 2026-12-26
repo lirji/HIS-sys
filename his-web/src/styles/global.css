@@ -94,3 +94,12 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .his-pop-in { animation: none; }
 }
+
+.his-page, .his-page > * { min-width: 0; }
+.his-page .ant-table-cell { font-variant-numeric: tabular-nums; }
+.his-page .ant-descriptions-item-content { overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .his-page .ant-card-body { padding: 14px; }
+  .his-page .ant-card-head { padding-inline: 14px; }
+  .his-page .ant-table-cell .ant-btn-sm { min-height: 34px; }
+}
