@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
-  Card, Form, Input, Button, InputNumber, Select, Table, Space, App, Tag, Descriptions, Divider, Popconfirm, Row, Col,
+  Alert, Card, Form, Input, Button, InputNumber, Select, Table, Space, App, Tag, Descriptions, Divider, Popconfirm, Row, Col,
 } from 'antd';
 import {
   openEncounter, recordDiagnosis, addOrder, listOrders, submitOrders, cancelOrder, resubmitOrder,
@@ -17,41 +17,89 @@ const ORDER_TYPES = [
 ];
 
 export default function Outpatient() {
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const [encounter, setEncounter] = useState<Encounter | null>(null);
   const [orders, setOrders] = useState<Order[]>([]);
   const [apptId, setApptId] = useState<number | null>(null);
   const [diagForm] = Form.useForm();
   const [orderForm] = Form.useForm();
 
-  const refreshOrders = async (id: number) => setOrders(await listOrders(id));
+  const locked = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [ordersFailed, setOrdersFailed] = useState(false);
+  const [diagnosisDirty, setDiagnosisDirty] = useState(false);
+  const switching = !!encounter && apptId !== encounter.appointmentId;
+  const disabled = busy || switching;
 
-  const open = async () => {
-    if (!apptId) return;
+  async function run(task: () => Promise<void>) {
+    if (locked.current) return;
+    locked.current = true;
+    setBusy(true);
     try {
+      await task();
+    } catch {
+      // 接口层已提示错误，保留未保存的输入。
+    } finally {
+      setBusy(false);
+      locked.current = false;
+    }
+  }
+
+  async function refreshOrders(id: number) {
+    setOrders([]);
+    setOrdersFailed(false);
+    try {
+      setOrders(await listOrders(id));
+    } catch {
+      setOrdersFailed(true);
+    }
+  }
+
+  const open = () => {
+    if (!apptId || locked.current) return;
+    const load = () => run(async () => {
       const e = await openEncounter(apptId);
+      if (e.appointmentId !== apptId) {
+        message.error('返回的就诊与挂号不一致，请核对挂号 ID');
+        return;
+      }
+      if (encounter) {
+        diagForm.resetFields();
+        diagForm.setFieldsValue({
+          chiefComplaint: e.chiefComplaint ?? '',
+          diagnosisCode: e.diagnosisCode ?? '',
+          diagnosisName: e.diagnosisName ?? '',
+        });
+        orderForm.resetFields();
+      }
+      setDiagnosisDirty(false);
       setEncounter(e);
       await refreshOrders(e.id);
-      diagForm.setFieldsValue({
-        chiefComplaint: e.chiefComplaint,
-        diagnosisCode: e.diagnosisCode,
-        diagnosisName: e.diagnosisName,
+    });
+    if (encounter && (diagnosisDirty || orderForm.isFieldsTouched())) {
+      modal.confirm({
+        title: `打开挂号 #${apptId}？`,
+        content: `打开成功后将清除就诊 #${encounter.id} 尚未保存的诊断或医嘱。`,
+        okText: '放弃并打开',
+        cancelText: '继续编辑',
+        onCancel: () => setApptId(encounter.appointmentId),
+        onOk: load,
       });
-      message.success(`接诊成功,就诊号 ${e.id}`);
-    } catch {
-      /* handled */
+    } else {
+      void load();
     }
   };
 
   const onDiagnose = async (v: any) => {
-    if (!encounter) return;
+    if (!encounter || disabled) return;
     const e = await recordDiagnosis(encounter.id, v);
     setEncounter(e);
+    setDiagnosisDirty(false);
     message.success('诊断已记录');
   };
 
   const onAddOrder = async (v: any) => {
-    if (!encounter) return;
+    if (!encounter || disabled) return;
     await addOrder(encounter.id, v);
     orderForm.resetFields();
     await refreshOrders(encounter.id);
@@ -59,7 +107,7 @@ export default function Outpatient() {
   };
 
   const onSubmit = async () => {
-    if (!encounter) return;
+    if (!encounter || disabled) return;
     await submitOrders(encounter.id);
     await refreshOrders(encounter.id);
     message.success('已提交,触发计费 / 审方');
@@ -82,21 +130,21 @@ export default function Outpatient() {
       render: (_: any, r: Order) => (
         <Space>
           {r.state === 'REJECTED' && (
-            <Button type="link" size="small" onClick={async () => {
+            <Button type="link" size="small" disabled={disabled} onClick={() => run(async () => {
               await resubmitOrder(r.encounterId, r.id);
               await refreshOrders(r.encounterId);
               message.success('已重新送审');
-            }}>
+            })}>
               重新送审
             </Button>
           )}
           {(r.state === 'CREATED' || r.state === 'REJECTED') && (
-            <Popconfirm title="作废该医嘱?" onConfirm={async () => {
+            <Popconfirm title="作废该医嘱?" disabled={disabled} onConfirm={() => run(async () => {
               await cancelOrder(r.encounterId, r.id);
               await refreshOrders(r.encounterId);
               message.success('已作废');
-            }}>
-              <Button type="link" size="small" danger>作废</Button>
+            })}>
+              <Button type="link" size="small" disabled={disabled} danger>作废</Button>
             </Popconfirm>
           )}
         </Space>
@@ -107,11 +155,14 @@ export default function Outpatient() {
   return (
     <PageContainer title="门诊医生站" subtitle="接诊、记录诊断、开立与提交医嘱">
       <Card title="接诊" variant="borderless">
-        <Space>
+        <Space wrap>
           挂号ID：
-          <InputNumber value={apptId ?? undefined} onChange={(v) => setApptId(v)} onPressEnter={open} placeholder="挂号ID" />
-          <Button type="primary" onClick={open}>接诊 / 打开就诊</Button>
+          <InputNumber disabled={busy} min={1} precision={0} value={apptId} onChange={(v) => setApptId(v)} onPressEnter={open} placeholder="挂号ID" />
+          <Button type="primary" disabled={!apptId || busy} onClick={open}>接诊 / 打开就诊</Button>
         </Space>
+        {switching && <Alert style={{ marginTop: 12 }} type="warning" showIcon
+          message={`下方仍为挂号 #${encounter.appointmentId} 的就诊，已暂停编辑`}
+          action={<Button disabled={busy} onClick={() => setApptId(encounter.appointmentId)}>返回原挂号</Button>} />}
       </Card>
 
       {encounter && (
@@ -127,7 +178,9 @@ export default function Outpatient() {
             </Descriptions>
 
             <Divider orientation="left">诊断</Divider>
-            <Form form={diagForm} layout="vertical" onFinish={onDiagnose} style={{ maxWidth: 640 }}>
+            <Form key={encounter.id} form={diagForm} disabled={disabled} layout="vertical"
+              initialValues={{ chiefComplaint: encounter.chiefComplaint ?? '', diagnosisCode: encounter.diagnosisCode ?? '', diagnosisName: encounter.diagnosisName ?? '' }}
+              onValuesChange={() => setDiagnosisDirty(true)} onFinish={(v) => run(() => onDiagnose(v))} style={{ maxWidth: 640 }}>
               <Form.Item name="chiefComplaint" label="主诉">
                 <Input.TextArea rows={2} placeholder="主诉" />
               </Form.Item>
@@ -151,12 +204,13 @@ export default function Outpatient() {
             title="医嘱"
             variant="borderless"
             extra={
-              <Popconfirm title="提交全部医嘱?药品将进入审方,其余直接计费。" onConfirm={onSubmit}>
-                <Button type="primary">提交医嘱</Button>
+              <Popconfirm disabled={disabled || ordersFailed} title={`提交就诊 #${encounter.id} 的医嘱？`}
+                description={`患者 #${encounter.patientId} · 药品将进入审方，其余直接计费。`} onConfirm={() => run(onSubmit)}>
+                <Button type="primary" disabled={disabled || ordersFailed || !orders.length}>提交医嘱</Button>
               </Popconfirm>
             }
           >
-            <Form form={orderForm} layout="inline" onFinish={onAddOrder} style={{ marginBottom: 16, rowGap: 12 }}>
+            <Form form={orderForm} layout="inline" disabled={disabled || ordersFailed} onFinish={(v) => run(() => onAddOrder(v))} style={{ marginBottom: 16, rowGap: 12 }}>
               <Form.Item name="orderType" rules={[{ required: true }]} initialValue="DRUG">
                 <Select options={ORDER_TYPES} style={{ width: 180 }} />
               </Form.Item>
@@ -174,7 +228,9 @@ export default function Outpatient() {
               </Form.Item>
               <Button htmlType="submit">添加医嘱</Button>
             </Form>
-            <Table scroll={{ x: 760 }} rowKey="id" columns={columns} dataSource={orders} size="middle" pagination={false} />
+            {ordersFailed ? <Alert type="error" showIcon message="医嘱读取失败，请重新读取后再操作"
+              action={<Button disabled={disabled} onClick={() => run(() => refreshOrders(encounter.id))}>重新读取</Button>} /> :
+            <Table loading={busy} scroll={{ x: 760 }} rowKey="id" columns={columns} dataSource={orders} size="middle" pagination={false} />}
           </Card>
         </>
       )}
