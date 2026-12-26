@@ -75,3 +75,22 @@ body {
     display: none !important;
   }
 }
+
+.clinical-links { display: flex; flex-wrap: wrap; gap: 10px; }
+.clinical-links a {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 1px solid;
+  border-radius: 8px;
+  font-weight: 500;
+}
+.clinical-links a:hover, .clinical-links a:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .his-pop-in { animation: none; }
+}

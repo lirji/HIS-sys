@@ -8,6 +8,10 @@ function useCountUp(target: number, duration = 900) {
   const [val, setVal] = useState(0);
   const raf = useRef<number>();
   useEffect(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setVal(target);
+      return;
+    }
     const start = performance.now();
     const tick = (now: number) => {
       const p = Math.min((now - start) / duration, 1);
@@ -70,9 +74,8 @@ export default function StatCard({
             alignItems: 'center',
             justifyContent: 'center',
             fontSize: 24,
-            color: '#fff',
-            background: `linear-gradient(135deg, ${color}, ${color}aa)`,
-            boxShadow: `0 8px 18px ${color}40`,
+            color,
+            background: `color-mix(in srgb, ${color} 10%, transparent)`,
           }}
         >
           {icon}

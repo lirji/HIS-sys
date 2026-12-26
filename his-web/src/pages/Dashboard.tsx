@@ -4,11 +4,10 @@ import {
   ScheduleOutlined,
   TeamOutlined,
   PayCircleOutlined,
-  BellOutlined,
   InfoCircleOutlined,
 } from '@ant-design/icons';
 import type { EChartsOption } from 'echarts';
-import { useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import PageContainer from '../components/PageContainer';
 import StatCard from '../components/StatCard';
 import EChart from '../components/EChart';
@@ -18,7 +17,7 @@ import { useThemeStore } from '../store/theme';
 import { unreadCount } from '../api/endpoints';
 
 const DEMO = (
-  <Tooltip title="演示数据:接入后端聚合接口 /dashboard/stats 后即为真实值">
+  <Tooltip title="仅供演示，请勿用于临床或经营决策">
     <Tag icon={<InfoCircleOutlined />} color="default" style={{ marginInlineStart: 8 }}>
       示例数据
     </Tag>
@@ -26,16 +25,18 @@ const DEMO = (
 );
 
 export default function Dashboard() {
-  const navigate = useNavigate();
+
   const { token } = theme.useToken();
   const primary = useThemeStore((s) => s.primary);
   const { user, hasAnyRole } = useAuth();
-  const [unread, setUnread] = useState(0);
+  const [unread, setUnread] = useState<number | null>();
 
   useEffect(() => {
+    let active = true;
     unreadCount()
-      .then((r) => setUnread(r.count))
-      .catch(() => void 0);
+      .then((r) => { if (active) setUnread(r.count); })
+      .catch(() => { if (active) setUnread(null); });
+    return () => { active = false; };
   }, []);
 
   const visible = MENUS.filter((m) => m.path !== '/' && hasAnyRole(m.roles));
@@ -43,7 +44,7 @@ export default function Dashboard() {
   const days = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
   const trendOption: EChartsOption = {
     tooltip: { trigger: 'axis' },
-    legend: { data: ['挂号量', '收入(百元)'], right: 0, textStyle: { color: token.colorTextSecondary } },
+    legend: { data: ['挂号量', '收入(百元)'], right: 0, top: 0, textStyle: { color: token.colorTextSecondary } },
     grid: { left: 8, right: 8, top: 40, bottom: 8, containLabel: true },
     xAxis: {
       type: 'category',
@@ -140,10 +141,10 @@ export default function Dashboard() {
 
   return (
     <PageContainer
-      title={`你好，${user?.realName || user?.username} 👋`}
+      title={`${user?.realName || user?.username || '医护人员'}，你好`}
       subtitle={
         <>
-          欢迎回到 HIS 医疗信息平台 · 当前角色
+          当前角色
           {user?.roles.map((r) => (
             <Tag key={r} color={primary} style={{ marginInlineStart: 6 }}>
               {r}
@@ -152,19 +153,27 @@ export default function Dashboard() {
         </>
       }
     >
+      <nav className="clinical-links" aria-label="快捷入口">
+        {visible.map((m) => (
+          <Link key={m.path} to={m.path} style={{ background: token.colorBgContainer, borderColor: token.colorBorderSecondary, color: token.colorText }}>
+            <span style={{ color: token.colorPrimary }}>{m.icon}</span>
+            {m.label}
+            {m.path === '/notifications' && <Tag color="blue">{unread === null ? '读取失败' : unread === undefined ? '读取中' : `${unread} 条未读`}</Tag>}
+          </Link>
+        ))}
+      </nav>
+      <div><strong>门诊概览</strong>{DEMO}</div>
       <Row gutter={[16, 16]}>
-        <Col xs={24} sm={12} lg={6}>
+        <Col xs={24} md={8}>
           <StatCard title="今日挂号" value={1086} icon={<ScheduleOutlined />} color={primary} trend={12.5} />
         </Col>
-        <Col xs={24} sm={12} lg={6}>
+        <Col xs={24} md={8}>
           <StatCard title="在诊患者" value={342} icon={<TeamOutlined />} color="#13c2c2" trend={3.2} />
         </Col>
-        <Col xs={24} sm={12} lg={6}>
+        <Col xs={24} md={8}>
           <StatCard title="今日收入" value={86420} prefix="¥" icon={<PayCircleOutlined />} color="#722ed1" trend={-2.1} />
         </Col>
-        <Col xs={24} sm={12} lg={6}>
-          <StatCard title="待办通知" value={unread} suffix="条" icon={<BellOutlined />} color="#f5701a" />
-        </Col>
+
       </Row>
 
       <Row gutter={[16, 16]}>
@@ -187,55 +196,24 @@ export default function Dashboard() {
           </Card>
         </Col>
         <Col xs={24} lg={10}>
-          <Card title="门诊业务主线（事件驱动 Saga）" variant="borderless">
+          <Card title="门诊业务流程" variant="borderless">
             <Steps
               direction="vertical"
               size="small"
-              current={6}
+              current={-1}
               items={[
-                { title: '建档', description: '患者主索引 EMPI' },
-                { title: '挂号', description: 'Redis 原子锁防超挂' },
-                { title: '接诊开方', description: '充血模型 + 状态机' },
-                { title: '药师审方', description: 'DRUG 送审' },
-                { title: '收费', description: '消费医嘱事件计费' },
-                { title: '病历 / FHIR', description: 'HAPI FHIR R4' },
+                { title: '建档', description: '核对患者身份并建立档案' },
+                { title: '挂号', description: '选择科室、医生和号源' },
+                { title: '接诊开方', description: '记录诊断并开具处方' },
+                { title: '药师审方', description: '审核处方用药' },
+                { title: '收费', description: '核对医嘱和应收费用' },
+                { title: '病历 / FHIR', description: '查阅就诊记录' },
               ]}
             />
           </Card>
         </Col>
       </Row>
 
-      <Card title="快捷入口" variant="borderless">
-        <Row gutter={[16, 16]}>
-          {visible.map((m) => (
-            <Col xs={12} sm={8} lg={6} key={m.path}>
-              <Card
-                hoverable
-                variant="outlined"
-                styles={{ body: { padding: 16, display: 'flex', alignItems: 'center', gap: 12 } }}
-                onClick={() => navigate(m.path)}
-              >
-                <span
-                  style={{
-                    width: 40,
-                    height: 40,
-                    borderRadius: 10,
-                    background: `${primary}1f`,
-                    color: primary,
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    fontSize: 18,
-                  }}
-                >
-                  {m.icon}
-                </span>
-                <span style={{ fontWeight: 600 }}>{m.label}</span>
-              </Card>
-            </Col>
-          ))}
-        </Row>
-      </Card>
     </PageContainer>
   );
 }
